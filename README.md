@@ -1,21 +1,22 @@
 # WinViewRs
 
-[![CI](https://github.com/yoonalexander/WinViewRs/actions/workflows/ci.yml/badge.svg)](https://github.com/yoonalexander/WinViewRs/actions/workflows/ci.yml)
+> **Development discontinued.** This repository is retained as a historical prototype. Active development has moved to [WinDiff](https://github.com/yoonalexander/WinDiff), a read-only Windows registry snapshot comparison utility built on the foundations developed here.
 
 ## Overview
 
 WinViewRs is an independent native Rust reimplementation of [WinSetView](https://github.com/LesFerch/WinSetView) by Les Ferch.
 
-The eventual goal is a modern Windows Explorer configuration manager with safe previews, configuration profiles, and reversible changes.
+The original goal was a modern Windows Explorer configuration manager with safe previews, configuration profiles, and reversible changes. That goal is no longer being pursued in this repository.
 
 The current implementation is a **read-only Explorer configuration inspector**. It reads relevant Windows registry domains and reports what it finds. Explorer settings cannot currently be modified through this application.
 
-## Current status
+## Final project status
 
-- **Phase 0: Read-only inspection foundation** — complete. Registry reads, value decoding, structured snapshots, CLI output, and resource-bounded traversal. See `docs/PHASE_0_COMPLETION.md`.
-- **Phase 1: Read-only desktop GUI** — implementation complete. Inspection overview, FolderTypes, Advanced settings, registry domain browsing, scoped recorded diagnostics, and background snapshot JSON export. Automated verification passed; interactive manual acceptance is pending. See `docs/PHASE_1_COMPLETION.md`.
-- **Phase 2 (snapshot/restore and mutation) — not authorized.** No configuration mutation, apply, restore, or reset functionality exists.
-- **Later phases**: Configuration planning, backups, restoration, and explicitly authorized application of changes.
+- **Phase 0: Read-only inspection foundation**: complete. See [Phase 0 completion report](docs/PHASE_0_COMPLETION.md).
+- **Phase 1: Read-only desktop GUI**: implemented, but final acceptance was not completed. The earlier baseline passed automated verification; the last published UI refinement did not pass GUI-specific CI. See [Phase 1 completion report](docs/PHASE_1_COMPLETION.md) for the historical audit.
+- **Phase 2 and later**: discontinued before implementation. No registry mutation, configuration editing, backup restoration, or apply/reset functionality exists.
+
+WinViewRs is not a finished WinSetView replacement. The documentation below describes the inherited inspector and its intended behavior, not a fully validated release.
 
 ## Features
 
@@ -224,13 +225,11 @@ The CLI commands and exit codes are unchanged by GUI export.
 
 See `docs/PHASE_0_COMPLETION.md` and `docs/PHASE_1_COMPLETION.md` for the complete list of known limitations and their classification.
 
-## Roadmap
+## Project successor
 
-- Phase 0: Read-only foundation — complete.
-- Phase 1: Native read-only inspector GUI — implementation complete; manual acceptance pending.
-- Phase 2 (not authorized): Typed configuration, change planning, backup, restore, and safe application behind a separate approved design.
+No further milestones are planned for WinViewRs. Its registry reader, typed models, value decoding, bounded traversal, snapshot serialization, and desktop infrastructure form the technical foundation of [WinDiff](https://github.com/yoonalexander/WinDiff).
 
-No dates are promised.
+The new project focuses on capturing and comparing registry states rather than editing Explorer configuration. See the successor repository for its current status and roadmap.
 
 ## Attribution and license
 
