@@ -5,7 +5,6 @@ use eframe::egui;
 use winview_core::model::InspectionError;
 use winview_core::RootKey;
 
-use super::style::helpers;
 use super::style::ThemeColors;
 
 const ERRORS_PER_PAGE: usize = 25;
@@ -42,7 +41,7 @@ impl ErrorPager {
     }
 
     pub(super) fn show(&mut self, ui: &mut egui::Ui, heading: &str, errors: &[InspectionError]) {
-        let colors = ThemeColors::from_style(&ui.style());
+        let colors = ThemeColors::from_style(ui.style());
         let has_errors = !errors.is_empty();
 
         ui.push_id(heading, |ui| {

@@ -4,13 +4,11 @@ use std::collections::BTreeMap;
 
 use eframe::egui;
 
-use winview_core::inspection::{
-    count_folder_types_read_errors, count_key_read_errors, snapshot_has_successful_observations,
-};
+use winview_core::inspection::{count_folder_types_read_errors, count_key_read_errors};
 
 use winview_core::model::{DetectionMethod, InspectionSnapshot, KeySnapshot, SnapshotMetadata};
 
-use super::style::{helpers, StatusKind};
+use super::style::{helpers, ThemeColors};
 
 #[derive(Clone)]
 pub(super) struct DomainOverview {
@@ -27,8 +25,6 @@ pub(super) struct InspectionOverview {
     pub(super) domains: [DomainOverview; 7],
 
     pub(super) global_errors: usize,
-
-    pub(super) has_observations: bool,
 }
 
 fn optional_text(value: Option<&str>) -> String {
@@ -103,8 +99,6 @@ impl InspectionOverview {
             ],
 
             global_errors: snapshot.errors.len(),
-
-            has_observations: snapshot_has_successful_observations(snapshot),
         }
     }
 }
@@ -137,13 +131,13 @@ fn infer_windows_family(
     let product_lower = product_name.map(|s| s.to_lowercase());
     let is_server = product_lower
         .as_deref()
-        .map_or(false, |s| s.contains("server"));
+        .is_some_and(|s| s.contains("server"));
     let is_windows_10 = product_lower
         .as_deref()
-        .map_or(false, |s| s.contains("windows 10"));
+        .is_some_and(|s| s.contains("windows 10"));
     let is_windows_11_product = product_lower
         .as_deref()
-        .map_or(false, |s| s.contains("windows 11"));
+        .is_some_and(|s| s.contains("windows 11"));
 
     // Conservative classification: only recognize known client builds
     if is_windows_11_build && !is_server {
@@ -160,183 +154,188 @@ fn infer_windows_family(
     }
 }
 
-pub(super) fn show_overview(ui: &mut egui::Ui, overview: &InspectionOverview) {
-    let colors = super::style::ThemeColors::from_style(&ui.style());
+/// Show the overview page content (without summary cards - those are in app.rs).
+/// Accepts the full CapturedInspection to access snapshot.status and error_count.
+pub(super) fn show_overview(
+    ui: &mut egui::Ui,
+    overview: &InspectionOverview,
+    _result: &super::inspection::CapturedInspection,
+) {
+    let colors = ThemeColors::from_style(ui.style());
 
-    // Summary cards
-    ui.horizontal_wrapped(|ui| {
-        ui.set_min_width(200.0);
-
-        // Inspection status card
-        let status_text = match overview.metadata[3].1.as_str() {
-            "RtlGetVersion" | "Registry fallback" => "Complete",
-            _ => "Failed",
-        };
-        let status_kind = if status_text == "Complete" {
-            StatusKind::Success
+    // Windows information section - wrapped in section_card
+    helpers::section_card(ui, |ui| {
+        // Windows family inference (conservative, no green badge)
+        let build = overview.metadata[1].1.parse::<u32>().ok();
+        let product_name = if overview.metadata[0].1 != "Unavailable" {
+            Some(overview.metadata[0].1.as_str())
         } else {
-            StatusKind::Error
+            None
         };
-        helpers::summary_card(
-            ui,
-            "Inspection status",
-            status_text,
-            Some(&overview.metadata[3].1),
-        );
+        let (family, family_label) = infer_windows_family(build, product_name);
 
-        // Total errors card
-        let error_kind = if overview.global_errors > 0 {
-            StatusKind::Warning
-        } else {
-            StatusKind::Success
-        };
-        helpers::summary_card(
-            ui,
-            "Recorded errors",
-            &overview.global_errors.to_string(),
-            Some("Global inspection errors"),
-        );
-
-        // Folder types card
-        let total_folders = overview.domains[0].count + overview.domains[1].count;
-        helpers::summary_card(
-            ui,
-            "Folder types captured",
-            &total_folders.to_string(),
-            Some(&format!(
-                "HKCU: {} | HKLM: {}",
-                overview.domains[0].count, overview.domains[1].count
-            )),
-        );
-    });
-
-    ui.add_space(16.0);
-
-    // Windows information section
-    helpers::section_heading(ui, "Windows information");
-
-    // Windows family inference
-    let build = overview.metadata[1].1.parse::<u32>().ok();
-    let product_name = if overview.metadata[0].1 != "Unavailable" {
-        Some(overview.metadata[0].1.as_str())
-    } else {
-        None
-    };
-    let (family, family_label) = infer_windows_family(build, product_name);
-
-    if let Some(label) = family_label {
-        ui.horizontal(|ui| {
-            ui.strong("Windows family:");
-            ui.add_space(8.0);
-            helpers::status_badge(
-                ui,
-                label,
-                match family {
-                    WindowsFamily::Windows11 => StatusKind::Success,
-                    _ => StatusKind::Info,
-                },
-            );
-            if family == WindowsFamily::Windows11
-                && product_name.map_or(false, |p| p.to_lowercase().contains("windows 10"))
-            {
+        if let Some(label) = family_label {
+            ui.horizontal(|ui| {
+                ui.label(
+                    egui::RichText::new("Windows family:")
+                        .size(13.0)
+                        .color(colors.secondary),
+                );
                 ui.add_space(8.0);
                 ui.label(
-                    egui::RichText::new("(Registry product name differs)")
-                        .size(12.0)
-                        .italics()
-                        .color(colors.text_secondary),
+                    egui::RichText::new(label)
+                        .size(13.0)
+                        .strong()
+                        .color(colors.text),
                 );
-            }
-        });
+                // No status badge - just show the inferred family name
+                if family == WindowsFamily::Windows11
+                    && product_name.is_some_and(|p| p.to_lowercase().contains("windows 10"))
+                {
+                    ui.add_space(8.0);
+                    ui.label(
+                        egui::RichText::new("(Registry product name differs)")
+                            .size(12.0)
+                            .italics()
+                            .color(colors.secondary),
+                    );
+                }
+            });
+            ui.add_space(8.0);
+        }
+
+        // Metadata table - two column layout
+        egui::Grid::new("inspection_metadata")
+            .num_columns(2)
+            .striped(false)
+            .min_col_width(180.0)
+            .show(ui, |ui| {
+                for (label, value) in &overview.metadata {
+                    // Combine build and UBR for display
+                    let display_value = if label == &"Windows build" {
+                        let build = overview.metadata[1].1.as_str();
+                        let ubr = overview.metadata[2].1.as_str();
+                        if build != "Unavailable" && ubr != "Unavailable" && ubr != "0" {
+                            format!("{}.{}", build, ubr)
+                        } else {
+                            build.to_string()
+                        }
+                    } else {
+                        value.clone()
+                    };
+
+                    ui.label(
+                        egui::RichText::new(*label)
+                            .size(13.0)
+                            .color(colors.secondary),
+                    );
+                    ui.label(
+                        egui::RichText::new(display_value)
+                            .size(13.0)
+                            .color(colors.text),
+                    );
+                    ui.end_row();
+                }
+            });
+    });
+
+    ui.add_space(14.0);
+
+    // Inspection domains section - wrapped in section_card
+    helpers::section_card(ui, |ui| {
+        // Table with columns: Domain (~62%), Captured (~25%), Errors (~13%)
+        egui::Grid::new("inspection_domains")
+            .num_columns(3)
+            .striped(false)
+            .min_col_width(120.0)
+            .show(ui, |ui| {
+                // Header row
+                ui.label(
+                    egui::RichText::new("Domain")
+                        .size(13.0)
+                        .strong()
+                        .color(colors.text),
+                );
+                ui.label(
+                    egui::RichText::new("Captured")
+                        .size(13.0)
+                        .strong()
+                        .color(colors.text),
+                );
+                ui.label(
+                    egui::RichText::new("Errors")
+                        .size(13.0)
+                        .strong()
+                        .color(colors.text),
+                );
+                ui.end_row();
+
+                for (idx, domain) in overview.domains.iter().enumerate() {
+                    // Row divider
+                    if idx > 0 {
+                        ui.painter().line_segment(
+                            [
+                                egui::pos2(ui.min_rect().left(), ui.cursor().top() - 4.0),
+                                egui::pos2(ui.max_rect().right(), ui.cursor().top() - 4.0),
+                            ],
+                            egui::Stroke::new(1.0, colors.border),
+                        );
+                    }
+
+                    ui.label(
+                        egui::RichText::new(domain.name)
+                            .size(13.0)
+                            .color(colors.text),
+                    );
+                    ui.label(
+                        egui::RichText::new(format!("{} {}", domain.count, domain.unit))
+                            .size(13.0)
+                            .color(colors.text),
+                    );
+                    let error_color = if domain.errors > 0 {
+                        colors.accent
+                    } else {
+                        colors.success
+                    };
+                    ui.label(
+                        egui::RichText::new(domain.errors.to_string())
+                            .size(13.0)
+                            .color(error_color)
+                            .strong(),
+                    );
+                    ui.end_row();
+                }
+            });
+
         ui.add_space(8.0);
-    }
 
-    // Metadata table
-    egui::Grid::new("inspection_metadata")
-        .num_columns(2)
-        .striped(true)
-        .min_col_width(180.0)
-        .show(ui, |ui| {
-            for (label, value) in &overview.metadata {
-                ui.label(
-                    egui::RichText::new(*label)
-                        .size(13.0)
-                        .color(colors.text_secondary),
-                );
-                ui.label(
-                    egui::RichText::new(value.as_str())
-                        .size(13.0)
-                        .color(colors.text),
-                );
-                ui.end_row();
-            }
-        });
+        // Global errors summary
+        let error_kind = if overview.global_errors > 0 {
+            colors.accent
+        } else {
+            colors.success
+        };
+        ui.label(
+            egui::RichText::new(format!(
+                "Global inspection errors: {}",
+                overview.global_errors
+            ))
+            .size(12.0)
+            .color(error_kind)
+            .strong(),
+        );
 
-    ui.add_space(16.0);
+        ui.add_space(8.0);
 
-    // Inspection domains table
-    helpers::section_heading(ui, "Inspection domains");
-
-    egui::Grid::new("inspection_domains")
-        .num_columns(3)
-        .striped(true)
-        .min_col_width(120.0)
-        .show(ui, |ui| {
-            ui.strong("Domain");
-            ui.strong("Captured entries");
-            ui.strong("Errors");
-            ui.end_row();
-
-            for domain in &overview.domains {
-                ui.label(
-                    egui::RichText::new(domain.name)
-                        .size(13.0)
-                        .color(colors.text),
-                );
-                ui.label(
-                    egui::RichText::new(format!("{} {}", domain.count, domain.unit))
-                        .size(13.0)
-                        .color(colors.text),
-                );
-                let error_color = if domain.errors > 0 {
-                    colors.warning
-                } else {
-                    colors.success
-                };
-                ui.label(
-                    egui::RichText::new(domain.errors.to_string())
-                        .size(13.0)
-                        .color(error_color)
-                        .strong(),
-                );
-                ui.end_row();
-            }
-        });
-
-    ui.add_space(8.0);
-
-    // Global errors summary
-    let error_kind = if overview.global_errors > 0 {
-        StatusKind::Warning
-    } else {
-        StatusKind::Success
-    };
-    helpers::status_badge(
-        ui,
-        &format!("Global inspection errors: {}", overview.global_errors),
-        error_kind,
-    );
-
-    ui.add_space(8.0);
-
-    ui.small(
-        egui::RichText::new(
-            "Counts describe captured snapshot records. \
-             They may include failed reads, overlapping \
-             registry roots, or incomplete data.",
-        )
-        .color(colors.text_secondary),
-    );
+        ui.small(
+            egui::RichText::new(
+                "Counts describe captured snapshot records. \
+                 They may include failed reads, overlapping \
+                 registry roots, or incomplete data.",
+            )
+            .color(colors.secondary),
+        );
+    });
 }
 
 #[cfg(test)]
@@ -363,7 +362,7 @@ mod tests {
         let metadata = SnapshotMetadata {
             captured_at: "2026-01-01T12:00:00Z".into(),
             windows_build: Some(26100),
-            windows_ubr: Some(0),
+            windows_ubr: Some(9974),
             windows_product_name: Some("Synthetic Windows".into()),
             detection_method: DetectionMethod::RtlGetVersion,
         };
@@ -372,7 +371,7 @@ mod tests {
 
         assert_eq!(rows[0].1, "Synthetic Windows");
         assert_eq!(rows[1].1, "26100");
-        assert_eq!(rows[2].1, "0");
+        assert_eq!(rows[2].1, "9974");
         assert_eq!(rows[3].1, "RtlGetVersion");
         assert_eq!(rows[4].1, "2026-01-01T12:00:00Z");
     }
@@ -482,7 +481,7 @@ mod tests {
 
         assert_eq!(total, count_snapshot_read_errors(&snapshot));
 
-        assert!(!overview.has_observations);
+        assert!(!winview_core::inspection::snapshot_has_successful_observations(&snapshot));
     }
 
     #[test]
@@ -491,7 +490,7 @@ mod tests {
 
         let overview = InspectionOverview::from_snapshot(&snapshot);
 
-        assert!(!overview.has_observations);
+        assert!(!winview_core::inspection::snapshot_has_successful_observations(&snapshot));
         assert_eq!(overview.global_errors, 0);
         assert!(overview
             .domains
@@ -509,7 +508,7 @@ mod tests {
 
         let overview = InspectionOverview::from_snapshot(&snapshot);
 
-        assert!(overview.has_observations);
+        assert!(winview_core::inspection::snapshot_has_successful_observations(&snapshot));
         assert_eq!(overview.domains[0].count, 1);
     }
 

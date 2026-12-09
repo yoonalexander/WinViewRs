@@ -121,6 +121,7 @@ fn root_identity(root_key: &str) -> (&'static str, &str) {
 fn last_component(path: &str) -> &str {
     path.rsplit('\\').next().unwrap_or(path)
 }
+
 fn preview_text(value: &str) -> String {
     let mut chars = value.chars();
     let mut preview: String = chars.by_ref().take(TEXT_PREVIEW_CHARS).collect();
@@ -161,6 +162,7 @@ fn value_metadata(name: &str, observation: &ValueReadResult) -> ValueMetadata {
         status: observation_status(observation),
     }
 }
+
 fn observation_status(observation: &ValueReadResult) -> &'static str {
     match observation {
         ValueReadResult::Failure(error) => match error {
@@ -222,240 +224,246 @@ impl RegistryBrowser {
     }
 
     pub(super) fn show(&mut self, ui: &mut egui::Ui, snapshot: &InspectionSnapshot) {
-        let colors = ThemeColors::from_style(&ui.style());
+        let colors = ThemeColors::from_style(ui.style());
         let available_width = ui.available_width();
         let is_wide = available_width >= WIDE_WINDOW_THRESHOLD;
 
-        helpers::section_heading(ui, "Registry browser");
+        helpers::section_card(ui, |ui| {
+            helpers::section_heading(ui, "Registry browser");
 
-        // Domain selector
-        ui.horizontal(|ui| {
-            for d in RegistryDomain::all() {
-                if helpers::nav_item_small(ui, self.domain == d, d.label()).clicked() {
-                    self.select_domain(d);
+            // Domain selector
+            ui.horizontal(|ui| {
+                for d in RegistryDomain::all() {
+                    if helpers::nav_item_small(ui, self.domain == d, d.label()).clicked() {
+                        self.select_domain(d);
+                    }
                 }
-            }
-        });
+            });
 
-        ui.add_space(8.0);
+            ui.add_space(8.0);
 
-        let roots = self.domain.roots(snapshot);
+            let roots = self.domain.roots(snapshot);
 
-        let selected = resolve_key(roots, &self.path);
-        if self.path.is_empty() {
-            // roots
-        } else if selected.is_none() {
-            self.go_to_roots();
-        }
-
-        // Navigation buttons
-        ui.horizontal(|ui| {
-            if ui.button("Roots").clicked() {
+            let selected = resolve_key(roots, &self.path);
+            if self.path.is_empty() {
+                // roots
+            } else if selected.is_none() {
                 self.go_to_roots();
             }
-            if ui
-                .add_enabled(!self.path.is_empty(), egui::Button::new("Up"))
-                .clicked()
-            {
-                self.go_up();
-            }
-        });
 
-        ui.add_space(8.0);
-
-        // Current location display
-        let hive = self.path.first().map(|key| root_identity(key).0).unwrap_or(
-            if self.domain == RegistryDomain::Policies {
-                "HKLM/HKCU"
-            } else {
-                "HKCU"
-            },
-        );
-
-        let path_display = self
-            .path
-            .last()
-            .map(|key| {
-                let path = if self.path.len() == 1 {
-                    root_identity(key).1
-                } else {
-                    key.as_str()
-                };
-
-                preview_text(path)
-            })
-            .unwrap_or_else(|| "<roots>".into());
-
-        ui.horizontal(|ui| {
-            ui.label(
-                egui::RichText::new("Current hive:")
-                    .size(12.0)
-                    .color(colors.text_secondary),
-            );
-            ui.label(
-                egui::RichText::new(hive)
-                    .size(13.0)
-                    .strong()
-                    .color(colors.text),
-            );
-
-            ui.add_space(16.0);
-
-            ui.label(
-                egui::RichText::new("Registry path:")
-                    .size(12.0)
-                    .color(colors.text_secondary),
-            );
-            ui.label(
-                egui::RichText::new(path_display)
-                    .size(13.0)
-                    .color(colors.text),
-            );
-        });
-
-        ui.add_space(8.0);
-
-        let (child_map, value_map) = if let Some(key) = selected {
-            (&key.subkeys, &key.values)
-        } else {
-            (roots, &BTreeMap::new())
-        };
-
-        let at_roots = self.path.is_empty();
-
-        // Summary counts
-        ui.horizontal_wrapped(|ui| {
-            if at_roots {
-                helpers::status_badge(
-                    ui,
-                    &format!("Immediate child records: {}", roots.len()),
-                    StatusKind::Info,
-                );
-                helpers::status_badge(ui, "Value records: 0", StatusKind::Neutral);
-                helpers::status_badge(
-                    ui,
-                    "Direct key errors: N/A (no key selected)",
-                    StatusKind::Neutral,
-                );
-            } else if let Some(key) = selected {
-                helpers::status_badge(
-                    ui,
-                    &format!("Immediate child records: {}", key.subkeys.len()),
-                    StatusKind::Info,
-                );
-                helpers::status_badge(
-                    ui,
-                    &format!("Value records: {}", key.values.len()),
-                    StatusKind::Info,
-                );
-                let error_kind = if key.read_errors.is_empty() {
-                    StatusKind::Success
-                } else {
-                    StatusKind::Warning
-                };
-                helpers::status_badge(
-                    ui,
-                    &format!("Direct key errors: {}", key.read_errors.len()),
-                    error_kind,
-                );
-            }
-        });
-
-        ui.add_space(8.0);
-
-        // Child keys
-        let child_source: &BTreeMap<String, KeySnapshot> = if at_roots { roots } else { child_map };
-
-        let (child_entries, child_has_next) =
-            page_entries(child_source, self.key_page.after.as_deref());
-
-        ui.push_id("registry_key_pagination", |ui| {
+            // Navigation buttons
             ui.horizontal(|ui| {
-                let on_first = self.key_page.after.is_none() && self.key_page.history.is_empty();
-                if ui
-                    .add_enabled(!on_first, egui::Button::new("Previous"))
-                    .clicked()
-                {
-                    self.key_page.previous();
-                    ui.ctx().request_repaint();
+                if ui.button("Roots").clicked() {
+                    self.go_to_roots();
                 }
                 if ui
-                    .add_enabled(child_has_next, egui::Button::new("Next"))
+                    .add_enabled(!self.path.is_empty(), egui::Button::new("Up"))
                     .clicked()
                 {
-                    if let Some(last) = child_entries.last() {
-                        self.key_page.next(last.0.as_str());
-                    }
-                    ui.ctx().request_repaint();
+                    self.go_up();
                 }
-                ui.add_space(16.0);
+            });
+
+            ui.add_space(8.0);
+
+            // Current location display
+            let hive = self.path.first().map(|key| root_identity(key).0).unwrap_or(
+                if self.domain == RegistryDomain::Policies {
+                    "HKLM/HKCU"
+                } else {
+                    "HKCU"
+                },
+            );
+
+            let path_display = self
+                .path
+                .last()
+                .map(|key| {
+                    let path = if self.path.len() == 1 {
+                        root_identity(key).1
+                    } else {
+                        key.as_str()
+                    };
+
+                    preview_text(path)
+                })
+                .unwrap_or_else(|| "<roots>".into());
+
+            ui.horizontal(|ui| {
                 ui.label(
-                    egui::RichText::new(format!("Page {}", self.key_page.page_number()))
+                    egui::RichText::new("Current hive:")
                         .size(12.0)
-                        .color(colors.text_secondary),
+                        .color(colors.secondary),
+                );
+                ui.label(
+                    egui::RichText::new(hive)
+                        .size(13.0)
+                        .strong()
+                        .color(colors.text),
+                );
+
+                ui.add_space(16.0);
+
+                ui.label(
+                    egui::RichText::new("Registry path:")
+                        .size(12.0)
+                        .color(colors.secondary),
+                );
+                ui.label(
+                    egui::RichText::new(path_display)
+                        .size(13.0)
+                        .color(colors.text),
                 );
             });
+
+            ui.add_space(8.0);
+
+            let (child_map, value_map) = if let Some(key) = selected {
+                (&key.subkeys, &key.values)
+            } else {
+                (roots, &BTreeMap::new())
+            };
+
+            let at_roots = self.path.is_empty();
+
+            // Summary counts
+            ui.horizontal_wrapped(|ui| {
+                if at_roots {
+                    helpers::status_badge(
+                        ui,
+                        &format!("Immediate child records: {}", roots.len()),
+                        StatusKind::Info,
+                    );
+                    helpers::status_badge(ui, "Value records: 0", StatusKind::Neutral);
+                    helpers::status_badge(
+                        ui,
+                        "Direct key errors: N/A (no key selected)",
+                        StatusKind::Neutral,
+                    );
+                } else if let Some(key) = selected {
+                    helpers::status_badge(
+                        ui,
+                        &format!("Immediate child records: {}", key.subkeys.len()),
+                        StatusKind::Info,
+                    );
+                    helpers::status_badge(
+                        ui,
+                        &format!("Value records: {}", key.values.len()),
+                        StatusKind::Info,
+                    );
+                    let error_kind = if key.read_errors.is_empty() {
+                        StatusKind::Success
+                    } else {
+                        StatusKind::Warning
+                    };
+                    helpers::status_badge(
+                        ui,
+                        &format!("Direct key errors: {}", key.read_errors.len()),
+                        error_kind,
+                    );
+                }
+            });
+
+            ui.add_space(8.0);
+
+            // Child keys
+            let child_source: &BTreeMap<String, KeySnapshot> =
+                if at_roots { roots } else { child_map };
+
+            let (child_entries, child_has_next) =
+                page_entries(child_source, self.key_page.after.as_deref());
+
+            ui.push_id("registry_key_pagination", |ui| {
+                ui.horizontal(|ui| {
+                    let on_first =
+                        self.key_page.after.is_none() && self.key_page.history.is_empty();
+                    if ui
+                        .add_enabled(!on_first, egui::Button::new("Previous"))
+                        .clicked()
+                    {
+                        self.key_page.previous();
+                        ui.ctx().request_repaint();
+                    }
+                    if ui
+                        .add_enabled(child_has_next, egui::Button::new("Next"))
+                        .clicked()
+                    {
+                        if let Some(last) = child_entries.last() {
+                            self.key_page.next(last.0.as_str());
+                        }
+                        ui.ctx().request_repaint();
+                    }
+                    ui.add_space(16.0);
+                    ui.label(
+                        egui::RichText::new(format!("Page {}", self.key_page.page_number()))
+                            .size(12.0)
+                            .color(colors.secondary),
+                    );
+                });
+            });
+
+            ui.add_space(8.0);
+
+            let (child_entries, _) = page_entries(child_source, self.key_page.after.as_deref());
+
+            if child_entries.is_empty() {
+                ui.label(
+                    egui::RichText::new("No child key records were captured.")
+                        .size(13.0)
+                        .color(colors.secondary),
+                );
+            } else {
+                if is_wide {
+                    // Master-detail: child keys on left
+                    egui::Panel::left("registry_keys_panel")
+                        .exact_size(320.0)
+                        .resizable(false)
+                        .show_separator_line(true)
+                        .frame(egui::Frame::new().fill(colors.background))
+                        .show(ui, |ui| {
+                            self.show_child_keys(ui, &child_entries, at_roots);
+                        });
+
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::new().fill(colors.background))
+                        .show(ui, |ui| {
+                            self.show_values_and_details(ui, value_map, at_roots);
+                        });
+                } else {
+                    // Stacked
+                    helpers::section_card(ui, |ui| {
+                        egui::ScrollArea::vertical()
+                            .id_salt("registry_keys_scroll")
+                            .max_height(300.0)
+                            .show(ui, |ui| {
+                                self.show_child_keys(ui, &child_entries, at_roots);
+                            });
+                    });
+
+                    ui.add_space(14.0);
+
+                    self.show_values_and_details(ui, value_map, at_roots);
+                }
+            }
         });
 
-        ui.add_space(8.0);
+        ui.add_space(14.0);
 
-        let (child_entries, _) = page_entries(child_source, self.key_page.after.as_deref());
-
-        if child_entries.is_empty() {
-            ui.label(
-                egui::RichText::new("No child key records were captured.")
-                    .size(13.0)
-                    .color(colors.text_secondary),
-            );
+        if let Some(key) = resolve_key(self.domain.roots(snapshot), &self.path) {
+            helpers::section_card(ui, |ui| {
+                self.error_pager
+                    .show(ui, "Selected key inspection errors", &key.read_errors);
+            });
         } else {
-            if is_wide {
-                // Master-detail: child keys on left
-                egui::Panel::left("registry_keys_panel")
-                    .exact_size(320.0)
-                    .resizable(false)
-                    .show_separator_line(true)
-                    .frame(egui::Frame::new().fill(egui::Color32::TRANSPARENT))
-                    .show(ui, |ui| {
-                        self.show_child_keys(ui, &child_entries, at_roots);
-                    });
-
-                egui::CentralPanel::default()
-                    .frame(egui::Frame::new().fill(egui::Color32::TRANSPARENT))
-                    .show(ui, |ui| {
-                        self.show_values_and_details(ui, value_map, at_roots);
-                    });
-            } else {
-                // Stacked
-                egui::ScrollArea::vertical()
-                    .id_salt("registry_keys_scroll")
-                    .max_height(300.0)
-                    .show(ui, |ui| {
-                        self.show_child_keys(ui, &child_entries, at_roots);
-                    });
-
-                ui.add_space(16.0);
-                ui.separator();
-                ui.add_space(8.0);
-
-                self.show_values_and_details(ui, value_map, at_roots);
-            }
-        }
-
-        if let Some(key) = selected {
-            ui.add_space(8.0);
-            ui.separator();
-            ui.add_space(8.0);
-
-            self.error_pager
-                .show(ui, "Selected key inspection errors", &key.read_errors);
-        } else {
-            ui.small(
-                egui::RichText::new(
-                    "Select a captured registry key to inspect its recorded errors.",
-                )
-                .size(12.0)
-                .color(colors.text_secondary),
-            );
+            helpers::section_card(ui, |ui| {
+                ui.small(
+                    egui::RichText::new(
+                        "Select a captured registry key to inspect its recorded errors.",
+                    )
+                    .size(12.0)
+                    .color(colors.secondary),
+                );
+            });
         }
     }
 
@@ -465,7 +473,7 @@ impl RegistryBrowser {
         entries: &[(&String, &KeySnapshot)],
         at_roots: bool,
     ) {
-        let colors = ThemeColors::from_style(&ui.style());
+        let colors = ThemeColors::from_style(ui.style());
 
         for (key_str, snap) in entries {
             let preview = if at_roots {
@@ -481,7 +489,6 @@ impl RegistryBrowser {
                     egui::Sense::click(),
                 );
 
-                let selected = false; // No single selection for keys, click navigates
                 let bg = if response.hovered() {
                     colors.accent.gamma_multiply(0.06)
                 } else {
@@ -505,14 +512,14 @@ impl RegistryBrowser {
                 ui.painter().text(
                     meta_pos,
                     egui::Align2::LEFT_TOP,
-                    &format!(
+                    format!(
                         "Values: {} | Subkeys: {} | Errors: {}",
                         snap.values.len(),
                         snap.subkeys.len(),
                         snap.read_errors.len()
                     ),
                     egui::FontId::new(11.0, egui::FontFamily::Proportional),
-                    colors.text_secondary,
+                    colors.secondary,
                 );
 
                 if response.clicked() {
@@ -531,7 +538,7 @@ impl RegistryBrowser {
         value_map: &BTreeMap<String, ValueReadResult>,
         at_roots: bool,
     ) {
-        let colors = ThemeColors::from_style(&ui.style());
+        let colors = ThemeColors::from_style(ui.style());
 
         ui.horizontal(|ui| {
             ui.heading("Values");
@@ -540,13 +547,13 @@ impl RegistryBrowser {
                     ui.label(
                         egui::RichText::new("No value records were captured for this key.")
                             .size(12.0)
-                            .color(colors.text_secondary),
+                            .color(colors.secondary),
                     );
                 } else if at_roots {
                     ui.label(
                         egui::RichText::new("No value records at domain roots.")
                             .size(12.0)
-                            .color(colors.text_secondary),
+                            .color(colors.secondary),
                     );
                 }
             });
@@ -585,7 +592,7 @@ impl RegistryBrowser {
                 ui.label(
                     egui::RichText::new(format!("Page {}", self.value_page.page_number()))
                         .size(12.0)
-                        .color(colors.text_secondary),
+                        .color(colors.secondary),
                 );
             });
         });
@@ -599,7 +606,7 @@ impl RegistryBrowser {
                 // Wide: table layout
                 egui::Grid::new("registry_values")
                     .num_columns(4)
-                    .striped(true)
+                    .striped(false)
                     .min_col_width(120.0)
                     .show(ui, |ui| {
                         ui.strong("Value name");
@@ -631,7 +638,7 @@ impl RegistryBrowser {
                             );
                             let status_color = match meta.status {
                                 "Decoded" => colors.success,
-                                _ => colors.warning,
+                                _ => colors.accent,
                             };
                             ui.label(
                                 egui::RichText::new(meta.status)
@@ -648,9 +655,9 @@ impl RegistryBrowser {
                     let selected = self.selected_value.as_deref() == Some(name.as_str());
 
                     egui::Frame::new()
-                        .fill(colors.panel_background)
+                        .fill(colors.surface)
                         .stroke(egui::Stroke::new(1.0, colors.border))
-                        .corner_radius(egui::CornerRadius::same(4))
+                        .corner_radius(4.0)
                         .inner_margin(egui::Margin::symmetric(12, 8))
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
@@ -669,7 +676,7 @@ impl RegistryBrowser {
                                     |ui| {
                                         let status_color = match meta.status {
                                             "Decoded" => colors.success,
-                                            _ => colors.warning,
+                                            _ => colors.accent,
                                         };
                                         ui.label(
                                             egui::RichText::new(meta.status)
@@ -684,15 +691,15 @@ impl RegistryBrowser {
                             ui.add_space(4.0);
                             ui.horizontal(|ui| {
                                 ui.label(
-                                    egui::RichText::new(&format!("Type ID: {}", meta.type_id))
+                                    egui::RichText::new(format!("Type ID: {}", meta.type_id))
                                         .size(11.0)
-                                        .color(colors.text_secondary),
+                                        .color(colors.secondary),
                                 );
                                 ui.add_space(16.0);
                                 ui.label(
-                                    egui::RichText::new(&format!("Size: {}", meta.payload_size))
+                                    egui::RichText::new(format!("Size: {}", meta.payload_size))
                                         .size(11.0)
-                                        .color(colors.text_secondary),
+                                        .color(colors.secondary),
                                 );
                             });
                         });
@@ -714,6 +721,7 @@ impl RegistryBrowser {
         }
     }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1156,7 +1164,7 @@ mod tests {
 
         let metadata = value_metadata(&long_name, &long_observation);
 
-        assert_eq!(metadata.name, format!("{}…", "한".repeat(160)),);
+        assert_eq!(metadata.name, format!("{}…", "한".repeat(160)));
 
         assert_eq!(metadata.name.chars().count(), 161);
         assert_eq!(metadata.type_id, "4");

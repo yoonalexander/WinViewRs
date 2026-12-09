@@ -5,15 +5,12 @@ use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 
 use anyhow::{ensure, Context, Result};
-use eframe::egui;
 use std::fs::OpenOptions;
 use std::io::BufWriter;
 
 use winview_core::model::InspectionSnapshot;
 
 use crate::cli::inspect::write_snapshot_json;
-
-const EXAMPLE_DESTINATION: &str = "C:\\Users\\YourName\\Documents\\winview-snapshot.json";
 
 type ExportResult = std::result::Result<PathBuf, String>;
 
@@ -127,10 +124,6 @@ impl ExportBrowser {
         self.state.is_running()
     }
 
-    pub(super) fn reset(&mut self) {
-        *self = Self::default();
-    }
-
     pub(super) fn destination_mut(&mut self) -> &mut String {
         &mut self.destination
     }
@@ -151,80 +144,6 @@ impl ExportBrowser {
 
     pub(super) fn poll(&mut self) {
         self.state.poll();
-    }
-
-    pub(super) fn show(&mut self, ui: &mut egui::Ui, snapshot: &Arc<InspectionSnapshot>) {
-        let running = self.is_running();
-
-        egui::CollapsingHeader::new("Export captured snapshot")
-            .default_open(false)
-            .show(ui, |ui| {
-                ui.label(
-                    "Exports contain the complete captured snapshot, \
-                     including raw values and recorded diagnostics.",
-                );
-
-                ui.label(
-                    "Snapshots may contain personal paths and \
-                     system-specific information.",
-                );
-
-                ui.add_space(4.0);
-
-                ui.add_enabled(
-                    !running,
-                    egui::TextEdit::singleline(&mut self.destination)
-                        .desired_width(f32::INFINITY)
-                        .hint_text(EXAMPLE_DESTINATION),
-                );
-
-                ui.small(format!("Example destination: {EXAMPLE_DESTINATION}"));
-
-                ui.add_space(4.0);
-
-                if ui
-                    .add_enabled(!running, egui::Button::new("Export JSON"))
-                    .clicked()
-                {
-                    self.start(Arc::clone(snapshot));
-                }
-
-                ui.add_space(4.0);
-
-                ui.label("Existing files will not be overwritten.");
-
-                ui.label("The exported snapshot is not a restorable registry backup.");
-
-                ui.label("Keep the application open until the export completes.");
-
-                ui.small(
-                    "A failed or interrupted write may leave an incomplete new file. \
-                     Export is not atomic.",
-                );
-            });
-
-        if self.is_running() {
-            ui.horizontal_wrapped(|ui| {
-                ui.spinner();
-
-                ui.label("Exporting captured snapshot...");
-            });
-        }
-
-        if let Some(result) = self.state.result() {
-            match result {
-                Ok(path) => {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(format!("Export complete: {}", path.display()));
-                    });
-                }
-                Err(error) => {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(format!("Export failed: {error}"));
-                    });
-                }
-            }
-        }
     }
 }
 

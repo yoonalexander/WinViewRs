@@ -11,7 +11,7 @@ use winview_core::RootKey;
 use super::diagnostics::ErrorPager;
 use super::style::helpers;
 use super::style::{
-    StatusKind, FOLDER_LIST_MAX_WIDTH, FOLDER_LIST_MIN_WIDTH, FOLDER_LIST_WIDTH,
+    ThemeColors, FOLDER_LIST_MAX_WIDTH, FOLDER_LIST_MIN_WIDTH, FOLDER_LIST_WIDTH,
     WIDE_WINDOW_THRESHOLD,
 };
 
@@ -200,95 +200,100 @@ impl FolderBrowser {
         snapshot: &InspectionSnapshot,
         index: &FolderTypesIndex,
     ) {
-        let colors = super::style::ThemeColors::from_style(&ui.style());
+        let colors = ThemeColors::from_style(ui.style());
         let available_width = ui.available_width();
         let is_wide = available_width >= WIDE_WINDOW_THRESHOLD;
-
-        helpers::section_heading(ui, "Folder types");
-
-        // Hive selector
-        ui.horizontal(|ui| {
-            let hklm_selected = self.root == RootKey::Hklm;
-            if helpers::nav_item_small(ui, hklm_selected, "System defaults (HKLM)").clicked() {
-                self.select_root(RootKey::Hklm);
-            }
-
-            let hkcu_selected = self.root == RootKey::Hkcu;
-            if helpers::nav_item_small(ui, hkcu_selected, "User overrides (HKCU)").clicked() {
-                self.select_root(RootKey::Hkcu);
-            }
-        });
-
-        ui.add_space(8.0);
-
-        // Search input
-        ui.horizontal(|ui| {
-            ui.label(
-                egui::RichText::new("Search:")
-                    .size(13.0)
-                    .color(colors.text_secondary),
-            );
-            ui.add_space(8.0);
-            let response = ui.add(
-                egui::TextEdit::singleline(&mut self.search_query)
-                    .hint_text("Filter by canonical name or GUID...")
-                    .desired_width(300.0),
-            );
-            if response.changed() {
-                self.update_search(self.search_query.clone(), index, snapshot);
-            }
-            if response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                self.search_query.clear();
-                self.update_search(String::new(), index, snapshot);
-                response.request_focus();
-            }
-        });
-
-        ui.add_space(8.0);
 
         let folder_types = folder_types_for_root(snapshot, self.root);
         let keys = self.filtered_keys(index);
 
-        if self.filtered_guids.is_some() {
+        // Section heading
+        helpers::section_card(ui, |ui| {
+            helpers::section_heading(ui, "Folder types");
+
+            // Hive selector
+            ui.horizontal(|ui| {
+                let hklm_selected = self.root == RootKey::Hklm;
+                if helpers::nav_item_small(ui, hklm_selected, "System defaults (HKLM)").clicked() {
+                    self.select_root(RootKey::Hklm);
+                }
+
+                let hkcu_selected = self.root == RootKey::Hkcu;
+                if helpers::nav_item_small(ui, hkcu_selected, "User overrides (HKCU)").clicked() {
+                    self.select_root(RootKey::Hkcu);
+                }
+            });
+
+            ui.add_space(8.0);
+
+            // Search input
+            ui.horizontal(|ui| {
+                ui.label(
+                    egui::RichText::new("Search:")
+                        .size(13.0)
+                        .color(colors.secondary),
+                );
+                ui.add_space(8.0);
+                let response = ui.add(
+                    egui::TextEdit::singleline(&mut self.search_query)
+                        .hint_text("Filter by canonical name or GUID...")
+                        .desired_width(300.0),
+                );
+                if response.changed() {
+                    self.update_search(self.search_query.clone(), index, snapshot);
+                }
+                if response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                    self.search_query.clear();
+                    self.update_search(String::new(), index, snapshot);
+                    response.request_focus();
+                }
+            });
+
+            ui.add_space(8.0);
+
+            if self.filtered_guids.is_some() {
+                ui.label(
+                    egui::RichText::new(format!(
+                        "{} matching folder-type records (of {} total)",
+                        keys.len(),
+                        index.keys(self.root).len()
+                    ))
+                    .size(12.0)
+                    .color(colors.secondary),
+                );
+            } else {
+                ui.label(
+                    egui::RichText::new(format!("{} captured folder-type records", keys.len()))
+                        .size(12.0)
+                        .color(colors.secondary),
+                );
+            }
+
             ui.label(
                 egui::RichText::new(format!(
-                    "{} matching folder-type records (of {} total)",
-                    keys.len(),
-                    index.keys(self.root).len()
+                    "Hive-level inspection errors: {}",
+                    folder_types.read_errors.len(),
                 ))
                 .size(12.0)
-                .color(colors.text_secondary),
+                .color(colors.secondary),
             );
-        } else {
-            ui.label(
-                egui::RichText::new(format!("{} captured folder-type records", keys.len()))
-                    .size(12.0)
-                    .color(colors.text_secondary),
+
+            ui.small(
+                egui::RichText::new(
+                    "These are captured registry records, \
+                     not necessarily effective Explorer settings.",
+                )
+                .color(colors.secondary),
             );
-        }
 
-        ui.label(
-            egui::RichText::new(format!(
-                "Hive-level inspection errors: {}",
-                folder_types.read_errors.len(),
-            ))
-            .size(12.0)
-            .color(colors.text_secondary),
-        );
+            self.hive_error_pager.show(
+                ui,
+                "FolderTypes hive inspection errors",
+                &folder_types.read_errors,
+            );
+        });
 
-        ui.small(
-            egui::RichText::new(
-                "These are captured registry records, \
-                 not necessarily effective Explorer settings.",
-            )
-            .color(colors.text_secondary),
-        );
-
-        self.hive_error_pager.show(
-            ui,
-            "FolderTypes hive inspection errors",
-            &folder_types.read_errors,
-        );
+        ui.add_space(14.0);
 
         if keys.is_empty() {
             if self.filtered_guids.is_some() {
@@ -297,17 +302,19 @@ impl FolderBrowser {
                     ui.label(
                         egui::RichText::new("No matching folder-type records found.")
                             .size(14.0)
-                            .color(colors.text_secondary),
+                            .color(colors.secondary),
                     );
                     ui.add_space(8.0);
                     ui.label(
                         egui::RichText::new("Try a different search term or clear the filter.")
                             .size(12.0)
-                            .color(colors.text_secondary),
+                            .color(colors.secondary),
                     );
                 });
             } else {
-                ui.label("No folder-type records were captured in this hive.");
+                helpers::section_card(ui, |ui| {
+                    ui.label("No folder-type records were captured in this hive.");
+                });
             }
 
             return;
@@ -338,7 +345,7 @@ impl FolderBrowser {
             ui.label(
                 egui::RichText::new(format!("Page {} of {}", self.page + 1, pages))
                     .size(13.0)
-                    .color(colors.text_secondary),
+                    .color(colors.secondary),
             );
         });
 
@@ -354,28 +361,28 @@ impl FolderBrowser {
                 .exact_size(list_width)
                 .resizable(false)
                 .show_separator_line(true)
-                .frame(egui::Frame::new().fill(egui::Color32::TRANSPARENT))
+                .frame(egui::Frame::new().fill(colors.background))
                 .show(ui, |ui| {
                     self.show_folder_list(ui, &keys[range], folder_types);
                 });
 
             egui::CentralPanel::default()
-                .frame(egui::Frame::new().fill(egui::Color32::TRANSPARENT))
+                .frame(egui::Frame::new().fill(colors.background))
                 .show(ui, |ui| {
                     self.show_details(ui, snapshot);
                 });
         } else {
             // Stacked layout
-            egui::ScrollArea::vertical()
-                .id_salt("folder_list_scroll")
-                .max_height(300.0)
-                .show(ui, |ui| {
-                    self.show_folder_list(ui, &keys[range], folder_types);
-                });
+            helpers::section_card(ui, |ui| {
+                egui::ScrollArea::vertical()
+                    .id_salt("folder_list_scroll")
+                    .max_height(300.0)
+                    .show(ui, |ui| {
+                        self.show_folder_list(ui, &keys[range], folder_types);
+                    });
+            });
 
-            ui.add_space(16.0);
-            ui.separator();
-            ui.add_space(8.0);
+            ui.add_space(14.0);
 
             self.show_details(ui, snapshot);
         }
@@ -397,7 +404,7 @@ impl FolderBrowser {
         guids: &[String],
         folder_types: &FolderTypesSnapshot,
     ) {
-        let colors = super::style::ThemeColors::from_style(&ui.style());
+        let colors = ThemeColors::from_style(ui.style());
 
         for guid in guids {
             let Some(folder) = folder_types.types.get(guid) else {
@@ -414,7 +421,7 @@ impl FolderBrowser {
 
                 let selected = self.selected_guid.as_deref() == Some(guid.as_str());
                 let bg = if selected {
-                    colors.accent.gamma_multiply(0.12)
+                    colors.selected
                 } else if response.hovered() {
                     colors.accent.gamma_multiply(0.06)
                 } else {
@@ -426,11 +433,13 @@ impl FolderBrowser {
                 }
 
                 if selected {
-                    ui.painter().rect_stroke(
-                        response.rect,
-                        6.0,
-                        egui::Stroke::new(2.0, colors.accent),
-                        egui::StrokeKind::Outside,
+                    ui.painter().rect_filled(
+                        egui::Rect::from_min_size(
+                            response.rect.left_top() + egui::vec2(0.0, 6.0),
+                            egui::vec2(2.0, 32.0),
+                        ),
+                        1.0,
+                        colors.accent,
                     );
                 }
 
@@ -449,7 +458,7 @@ impl FolderBrowser {
                     egui::Align2::LEFT_TOP,
                     guid.as_str(),
                     egui::FontId::new(11.0, egui::FontFamily::Monospace),
-                    colors.text_secondary,
+                    colors.secondary,
                 );
 
                 if response.clicked() {
@@ -462,64 +471,70 @@ impl FolderBrowser {
     }
 
     fn show_details(&mut self, ui: &mut egui::Ui, snapshot: &InspectionSnapshot) {
-        let colors = super::style::ThemeColors::from_style(&ui.style());
+        let colors = ThemeColors::from_style(ui.style());
 
         let Some(folder) = self.selected_folder(snapshot) else {
             self.selected_value = None;
 
-            ui.vertical_centered(|ui| {
-                ui.add_space(60.0);
-                ui.label(
-                    egui::RichText::new("Select a folder type to inspect its captured settings.")
+            helpers::section_card(ui, |ui| {
+                ui.vertical_centered(|ui| {
+                    ui.add_space(60.0);
+                    ui.label(
+                        egui::RichText::new(
+                            "Select a folder type to inspect its captured settings.",
+                        )
                         .size(14.0)
-                        .color(colors.text_secondary),
-                );
+                        .color(colors.secondary),
+                    );
+                });
             });
 
             return;
         };
 
         // Folder header
-        ui.horizontal(|ui| {
-            ui.vertical(|ui| {
-                ui.label(
-                    egui::RichText::new(text_or_unavailable(folder.canonical_name.as_deref()))
-                        .size(18.0)
-                        .strong()
-                        .color(colors.text),
-                );
-                ui.label(
-                    egui::RichText::new(format!("GUID: {}", folder.guid))
-                        .size(12.0)
-                        .color(colors.text_secondary),
-                );
-            });
+        helpers::section_card(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.label(
+                        egui::RichText::new(text_or_unavailable(folder.canonical_name.as_deref()))
+                            .size(18.0)
+                            .strong()
+                            .color(colors.text),
+                    );
+                    ui.label(
+                        egui::RichText::new(format!("GUID: {}", folder.guid))
+                            .size(12.0)
+                            .color(colors.secondary),
+                    );
+                });
 
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                helpers::status_badge(
-                    ui,
-                    &format!("Folder errors: {}", folder.read_errors.len()),
-                    if folder.read_errors.is_empty() {
-                        StatusKind::Success
-                    } else {
-                        StatusKind::Warning
-                    },
-                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    helpers::status_badge(
+                        ui,
+                        &format!("Folder errors: {}", folder.read_errors.len()),
+                        if folder.read_errors.is_empty() {
+                            super::style::StatusKind::Success
+                        } else {
+                            super::style::StatusKind::Warning
+                        },
+                    );
+                });
             });
         });
 
-        ui.add_space(8.0);
-        ui.separator();
-        ui.add_space(8.0);
+        ui.add_space(14.0);
 
         if folder.top_views.is_empty() {
             self.selected_value = None;
 
-            ui.label(
-                egui::RichText::new("No TopViews records were captured.")
-                    .size(13.0)
-                    .color(colors.text_secondary),
-            );
+            helpers::section_card(ui, |ui| {
+                ui.label(
+                    egui::RichText::new("No TopViews records were captured.")
+                        .size(13.0)
+                        .color(colors.secondary),
+                );
+            });
 
             return;
         }
@@ -550,7 +565,7 @@ impl FolderBrowser {
                 ui.label(
                     egui::RichText::new(format!("View {} of {}", self.view_index + 1, count))
                         .size(13.0)
-                        .color(colors.text_secondary),
+                        .color(colors.secondary),
                 );
             });
 
@@ -563,45 +578,47 @@ impl FolderBrowser {
             return;
         };
 
-        ui.label(
-            egui::RichText::new(format!("View GUID: {guid}"))
-                .size(12.0)
-                .color(colors.text_secondary),
-        );
+        helpers::section_card(ui, |ui| {
+            ui.label(
+                egui::RichText::new(format!("View GUID: {guid}"))
+                    .size(12.0)
+                    .color(colors.secondary),
+            );
 
-        ui.add_space(8.0);
+            ui.add_space(8.0);
 
-        // View settings table
-        egui::Grid::new("folder_view_details")
-            .num_columns(2)
-            .striped(true)
-            .min_col_width(180.0)
-            .show(ui, |ui| {
-                for (label, value) in view_rows(view) {
-                    let selected = self.selected_value.as_deref() == Some(label);
+            // View settings table
+            egui::Grid::new("folder_view_details")
+                .num_columns(2)
+                .striped(false)
+                .min_col_width(180.0)
+                .show(ui, |ui| {
+                    for (label, value) in view_rows(view) {
+                        let selected = self.selected_value.as_deref() == Some(label);
 
-                    if ui
-                        .selectable_label(
-                            selected,
-                            egui::RichText::new(label).size(13.0).color(colors.text),
-                        )
-                        .clicked()
-                    {
-                        self.selected_value = Some(label.to_string());
+                        if ui
+                            .selectable_label(
+                                selected,
+                                egui::RichText::new(label).size(13.0).color(colors.text),
+                            )
+                            .clicked()
+                        {
+                            self.selected_value = Some(label.to_string());
+                        }
+
+                        ui.label(egui::RichText::new(value).size(13.0).color(colors.text));
+                        ui.end_row();
                     }
+                });
 
-                    ui.label(egui::RichText::new(value).size(13.0).color(colors.text));
-                    ui.end_row();
-                }
-            });
-
-        ui.small(
-            egui::RichText::new(
-                "Unavailable fields may be missing, \
-                 unreadable, omitted, or undecodable.",
-            )
-            .color(colors.text_secondary),
-        );
+            ui.small(
+                egui::RichText::new(
+                    "Unavailable fields may be missing, \
+                     unreadable, omitted, or undecodable.",
+                )
+                .color(colors.secondary),
+            );
+        });
 
         if let Some(name) = self.selected_value.as_deref() {
             match view.raw_values.get(name) {
@@ -610,15 +627,15 @@ impl FolderBrowser {
                 }
                 None => {
                     ui.add_space(8.0);
-                    ui.separator();
-                    ui.add_space(8.0);
-                    helpers::section_heading(ui, "Value details");
-                    ui.label(name);
-                    ui.label(
-                        egui::RichText::new("No raw observation was captured for this field.")
-                            .size(13.0)
-                            .color(colors.text_secondary),
-                    );
+                    helpers::section_card(ui, |ui| {
+                        helpers::section_heading(ui, "Value details");
+                        ui.label(name);
+                        ui.label(
+                            egui::RichText::new("No raw observation was captured for this field.")
+                                .size(13.0)
+                                .color(colors.secondary),
+                        );
+                    });
                 }
             }
         }
@@ -1280,7 +1297,7 @@ mod tests {
 
     #[test]
     fn folder_search_filters_by_guid_and_name() {
-        let mut snapshot = snapshot_with_folder_types();
+        let snapshot = snapshot_with_folder_types();
         let index = FolderTypesIndex::from_snapshot(&snapshot);
 
         let mut browser = FolderBrowser::default();
@@ -1315,7 +1332,7 @@ mod tests {
 
     #[test]
     fn folder_search_resets_selection_and_pagination() {
-        let mut snapshot = snapshot_with_folder_types();
+        let snapshot = snapshot_with_folder_types();
         let index = FolderTypesIndex::from_snapshot(&snapshot);
 
         let mut browser = FolderBrowser::default();
@@ -1335,7 +1352,7 @@ mod tests {
     #[test]
     fn folder_search_preserves_duplicate_guids_across_hives() {
         // GUID-A exists in both HKCU and HKLM with different canonical names
-        let mut snapshot = snapshot_with_folder_types();
+        let snapshot = snapshot_with_folder_types();
         let index = FolderTypesIndex::from_snapshot(&snapshot);
 
         let mut browser = FolderBrowser::default();

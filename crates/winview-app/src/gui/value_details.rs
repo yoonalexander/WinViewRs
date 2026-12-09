@@ -276,7 +276,7 @@ fn build_detail_sections(name: &str, observation: &ValueReadResult) -> Vec<Detai
 }
 
 pub(super) fn show_value_details(ui: &mut egui::Ui, name: &str, observation: &ValueReadResult) {
-    let colors = ThemeColors::from_style(&ui.style());
+    let colors = ThemeColors::from_style(ui.style());
     let available_width = ui.available_width();
     let is_wide = available_width >= WIDE_WINDOW_THRESHOLD;
 

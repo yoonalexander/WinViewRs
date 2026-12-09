@@ -4,7 +4,7 @@
 
 ## Overview
 
-WinViewRs is an independent native Rust reimplementation of [WinSetView](https://github.com/LesFerch/WinSetView) by Les Ferch.
+WinViewRs is an solo independent native Rust reimplementation of [WinSetView](https://github.com/LesFerch/WinSetView) by Les Ferch.
 
 The eventual goal is a modern Windows Explorer configuration manager with safe previews, configuration profiles, and reversible changes.
 

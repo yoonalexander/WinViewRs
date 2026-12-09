@@ -11,10 +11,10 @@ use super::folder_types::FolderTypesIndex;
 use super::overview::InspectionOverview;
 
 pub struct CapturedInspection {
-    pub snapshot: Arc<InspectionSnapshot>,
-    pub error_count: usize,
-    pub overview: InspectionOverview,
-    pub folder_index: FolderTypesIndex,
+    pub(super) snapshot: Arc<InspectionSnapshot>,
+    pub(super) error_count: usize,
+    pub(super) overview: InspectionOverview,
+    pub(super) folder_index: FolderTypesIndex,
 }
 
 impl Clone for CapturedInspection {
